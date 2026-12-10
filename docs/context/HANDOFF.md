@@ -150,3 +150,7 @@ A passing synthetic result still does not replace prospective fresh-ticket shado
 ## Kill switch / safety
 
 Set `AI_SUPPORT_ENABLED=false` and restart/redeploy the service to stop visible AI. AI retains no mutation/direct-DB/private-corpus-runtime authority. ADR-0016's deterministic `/cm ticket-allow` is a separate explicitly authorized admin mutation and must never be exposed to the hosted planner.
+
+## Weekly Drop parallel handoff — 2026-12-10
+
+See WEEKLY_DROP_HANDOFF.md for isolated feature-branch work and local validation. Do not conflate it with AI or ticket-gate tasks.

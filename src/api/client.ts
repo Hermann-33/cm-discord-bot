@@ -48,6 +48,13 @@ import {
   type WalletAdjustmentData
 } from "./schemas";
 import { createSignedHeaders } from "./signing";
+import { WEEKLY_DROP_PRODUCTION_ORIGIN, WEEKLY_DROP_STAGING_ORIGIN, type WeeklyDropTransport } from "../config/weeklyDrop";
+import {
+  WEEKLY_DROP_CURRENT_PATH, WEEKLY_DROP_RESULTS_PATH,
+  weeklyDropCurrentRequest, weeklyDropCurrentResponse,
+  weeklyDropResultsRequest, weeklyDropResultsResponse,
+  type WeeklyDropCurrent, type WeeklyDropResults
+} from "./weeklyDrop";
 import {
   supportTicketAccessReadRequestSchema,
   supportTicketAccessReadResponseSchema,
@@ -61,6 +68,8 @@ import {
 } from "./supportTickets";
 
 export const INTERNAL_API_PATHS = {
+  weeklyDropCurrent: WEEKLY_DROP_CURRENT_PATH,
+  weeklyDropResults: WEEKLY_DROP_RESULTS_PATH,
   leaderboards: "/api/internal/integrations/v1/aura/leaderboards",
   auraLookup: "/api/internal/integrations/v1/aura/lookup",
   userOverview: "/api/internal/integrations/v1/users/overview",
@@ -159,8 +168,18 @@ function statusMatchesError(code: InternalApiErrorCode, status: number): boolean
 export class InternalApiClient {
   constructor(
     private readonly config: InternalApiConfig,
-    private readonly dependencies: InternalApiClientDependencies = productionDependencies
+    private readonly dependencies: InternalApiClientDependencies = productionDependencies,
+    private readonly weeklyDropTransport?: WeeklyDropTransport
   ) {}
+
+  async fetchWeeklyDropCurrent(): Promise<WeeklyDropCurrent> {
+    return this.request(INTERNAL_API_PATHS.weeklyDropCurrent, weeklyDropCurrentRequest, {}, weeklyDropCurrentResponse);
+  }
+
+  async fetchWeeklyDropResults(weekStart?: string): Promise<WeeklyDropResults> {
+    return this.request(INTERNAL_API_PATHS.weeklyDropResults, weeklyDropResultsRequest,
+      weekStart === undefined ? {} : { weekStart }, weeklyDropResultsResponse);
+  }
 
   async fetchLeaderboards(): Promise<LeaderboardEntry[]> {
     const data = await this.request(
@@ -351,6 +370,13 @@ export class InternalApiClient {
     body: unknown,
     responseSchema: TResponseSchema
   ): Promise<z.infer<TResponseSchema>> {
+    const weeklyDrop = pathname === WEEKLY_DROP_CURRENT_PATH || pathname === WEEKLY_DROP_RESULTS_PATH;
+    const transport = weeklyDrop ? this.weeklyDropTransport : undefined;
+    const origin = transport?.origin ?? (weeklyDrop ? WEEKLY_DROP_PRODUCTION_ORIGIN : this.config.origin);
+    if (weeklyDrop && (origin !== WEEKLY_DROP_PRODUCTION_ORIGIN && origin !== WEEKLY_DROP_STAGING_ORIGIN ||
+      Boolean(transport?.bypassSecret) !== (origin === WEEKLY_DROP_STAGING_ORIGIN))) {
+      throw new InternalApiClientError("INVALID_REQUEST");
+    }
     const parsedRequest = requestSchema.safeParse(body);
     if (!parsedRequest.success) {
       throw new InternalApiClientError("INVALID_REQUEST");
@@ -372,6 +398,7 @@ export class InternalApiClient {
         rawBody: rawBodyBytes
       });
 
+      if (transport?.bypassSecret) headers["x-vercel-protection-bypass"] = transport.bypassSecret;
       const controller = new AbortController();
       let timedOut = false;
       const timeout = setTimeout(() => {
@@ -382,11 +409,12 @@ export class InternalApiClient {
       let response: Response;
       let responseText: string;
       try {
-        response = await this.dependencies.fetch(`${this.config.origin}${pathname}`, {
+        response = await this.dependencies.fetch(`${origin}${pathname}`, {
           method: METHOD,
           headers,
           body: rawBody,
-          signal: controller.signal
+          signal: controller.signal,
+          ...(weeklyDrop ? { redirect: "error" as const } : {})
         });
 
         if (attempt === 0 && response.status === 503) {

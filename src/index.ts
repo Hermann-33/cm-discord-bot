@@ -20,6 +20,8 @@ import { LeaderboardService } from "./leaderboard/service";
 import { logger, sanitizeError } from "./logger";
 import { LeaderboardSchedule } from "./scheduler/leaderboardSchedule";
 import { createShutdownHandler } from "./scheduler/shutdown";
+import { loadWeeklyDropConfig } from "./config/weeklyDrop";
+import { WeeklyDropService } from "./weeklyDrop/service";
 
 let config: AppConfig;
 
@@ -90,8 +92,17 @@ async function initializeSupportAi(): Promise<SupportAiMessageController | null>
 
 const supportAiControllerPromise = initializeSupportAi();
 
+let weeklyDropService: WeeklyDropService | undefined;
+try {
+  const weeklyDrop = loadWeeklyDropConfig();
+  if (weeklyDrop) weeklyDropService = new WeeklyDropService(weeklyDrop, config.discordGuildId,
+    discordClient, new InternalApiClient(config.internalApi, undefined, weeklyDrop.transport));
+} catch {
+  logger.error("Weekly Drop configuration invalid; bot remains online");
+}
+
 const shutdown = createShutdownHandler(
-  leaderboardSchedule,
+  { stop: () => { leaderboardSchedule.stop(); weeklyDropService?.stop(); } },
   discordClient,
   (exitCode) => process.exit(exitCode)
 );
@@ -106,6 +117,10 @@ process.once("SIGTERM", () => {
 
 discordClient.once(Events.ClientReady, async () => {
   logger.info("Discord ready");
+
+  void weeklyDropService?.start().catch(() => {
+    logger.error("Weekly Drop startup failed; bot remains online");
+  });
 
   void ticketLinkGateController.reconcileExistingTickets().catch((error: unknown) => {
     logger.error("sanitized ticket reconciliation failure", sanitizeError(error));
