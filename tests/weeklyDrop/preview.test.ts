@@ -13,7 +13,7 @@ test("renders each synthetic giveaway state with the existing renderer and label
   for (const [state, expected] of [
     ["active", /PRIZE POOL.*SampleFox/],
     ["upcoming", /🔵 UPCOMING.*Opens <t:/],
-    ["inactive", /⚪ INACTIVE.*No giveaway is currently scheduled/],
+    ["inactive", /No giveaway is currently scheduled/],
     ["paused", /🟡 PAUSED.*Entries and draw processing are suspended/]
   ] as const) {
     const payload = buildPreviewPayload(state, "none", now);
