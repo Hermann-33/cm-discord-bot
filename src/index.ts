@@ -11,6 +11,7 @@ import { SupportConversationStateStore } from "./ai/supportStateStore";
 import { ShadowCohortRecorder } from "./ai/shadowValidation";
 import { handleAuraCommand } from "./commands/aura";
 import { CmAdminController } from "./commands/cm";
+import { handleWeeklyDropRefreshCommand } from "./commands/weeklyDropRefresh";
 import { handleRefreshLeaderboardCommand } from "./commands/refreshLeaderboard";
 import { loadConfig, type AppConfig } from "./config/env";
 import { createDiscordClient } from "./discord/client";
@@ -93,11 +94,13 @@ async function initializeSupportAi(): Promise<SupportAiMessageController | null>
 const supportAiControllerPromise = initializeSupportAi();
 
 let weeklyDropService: WeeklyDropService | undefined;
+let weeklyDropUnavailable: "disabled" | "invalid" = "disabled";
 try {
   const weeklyDrop = loadWeeklyDropConfig();
   if (weeklyDrop) weeklyDropService = new WeeklyDropService(weeklyDrop, config.discordGuildId,
     discordClient, new InternalApiClient(config.internalApi, undefined, weeklyDrop.transport));
 } catch {
+  weeklyDropUnavailable = "invalid";
   logger.error("Weekly Drop configuration invalid; bot remains online");
 }
 
@@ -153,6 +156,7 @@ discordClient.on(Events.InteractionCreate, (interaction) => {
     if (await cmAdminController.handle(interaction)) return;
     if (!interaction.isChatInputCommand()) return;
     await handleRefreshLeaderboardCommand(interaction, config, leaderboardService);
+    await handleWeeklyDropRefreshCommand(interaction, config.discordGuildId, weeklyDropService ?? weeklyDropUnavailable);
   })().catch((error: unknown) => {
     logger.error("sanitized interaction failure", sanitizeError(error));
   });

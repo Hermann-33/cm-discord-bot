@@ -136,7 +136,29 @@ test("wrong guild or author cannot edit or create", async () => {
 test("overlap prevents duplicate reads; stop prevents later refresh", async () => {
   const {client, api, stats} = fake();
   const service = new WeeklyDropService(config, "345678", client, api);
-  await Promise.all([service.refresh(), service.refresh()]);
+  const outcomes = await Promise.all([service.refresh(), service.refresh()]);
+  assert.equal(outcomes[1], "already-running");
   assert.equal(stats.currentReads, 1);
-  service.stop(); await service.refresh(); assert.equal(stats.currentReads, 1);
+  service.stop(); assert.equal(await service.refresh(), "stopped"); assert.equal(stats.currentReads, 1);
+});
+
+test("manual refresh reports actual outcomes and never creates a board", async () => {
+  const {client, api, stats} = fake();
+  const service = new WeeklyDropService(config, "345678", client, api, () => stats.now);
+  assert.equal(await service.refresh(), "unchanged");
+  stats.now += FIVE_MINUTES_MS;
+  assert.equal(await service.refresh(), "refreshed");
+  stats.failResults = true;
+  assert.equal(await service.refresh(), "partial");
+  stats.failRead = true;
+  assert.equal(await service.refresh(), "failed");
+  stats.failRead = stats.failResults = false;
+  stats.failEdit = true;
+  stats.now += FIVE_MINUTES_MS;
+  assert.equal(await service.refresh(), "failed");
+  const bootstrap = new WeeklyDropService({ ...config, bootstrap: true, messageId: undefined }, "345678", client, api);
+  const reads = stats.currentReads;
+  assert.equal(await bootstrap.refresh(), "not-configured");
+  assert.equal(stats.currentReads, reads);
+  assert.equal(stats.sends, 0);
 });

@@ -25,6 +25,9 @@ function hasMarker(components: unknown): boolean {
   const item = components as { content?: string; components?: unknown };
   return isWeeklyDropBoardHeading(item.content) || hasMarker(item.components);
 }
+export type WeeklyDropRefreshResult = "refreshed" | "unchanged" | "partial" |
+  "already-running" | "not-configured" | "stopped" | "failed";
+
 export class WeeklyDropService {
   private interval?: NodeJS.Timeout;
   private busy = false;
@@ -81,8 +84,10 @@ export class WeeklyDropService {
     await this.refresh();
     if (!this.stopped) this.interval = setInterval(() => { void this.refresh(); }, INTERVAL_MS);
   }
-  async refresh(): Promise<void> {
-    if (this.busy || this.stopped || !this.config.messageId) return;
+  async refresh(): Promise<WeeklyDropRefreshResult> {
+    if (this.stopped) return "stopped";
+    if (this.config.bootstrap || !this.config.messageId) return "not-configured";
+    if (this.busy) return "already-running";
     this.busy = true;
     try {
       const data = await this.readBoard();
@@ -92,13 +97,16 @@ export class WeeklyDropService {
       if (message.author.id !== this.client.user?.id || !hasMarker(existing)) {
         throw new Error("Weekly Drop target is not the bot-owned board");
       }
-      if (this.stopped) return;
+      if (this.stopped) return "stopped";
       const payload = this.payload(data, existing.at(-1));
-      if (fingerprint(existing) !== fingerprint(payload.components.map(item => item.toJSON()))) {
-        await message.edit({ ...payload, allowedMentions: safeAllowedMentions });
-      }
+      const changed = fingerprint(existing) !== fingerprint(payload.components.map(item => item.toJSON()));
+      if (changed) await message.edit({ ...payload, allowedMentions: safeAllowedMentions });
+      if (!data.current && !data.results) return "failed";
+      if (!data.current || !data.results) return "partial";
+      return changed ? "refreshed" : "unchanged";
     } catch {
       logger.error("Weekly Drop refresh failed; bot remains online; board may be stale");
+      return "failed";
     } finally {
       this.busy = false;
     }
