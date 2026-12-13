@@ -12,7 +12,7 @@ const STATE_DISPLAY = {
   open: { accent: 0x2ecc71, status: null },
   upcoming: { accent: 0x5865f2, status: "🔵 UPCOMING" },
   paused: { accent: 0xf0b232, status: "🟡 PAUSED" },
-  inactive: { accent: 0x80848e, status: "⚪ INACTIVE" }
+  inactive: { accent: 0x80848e, status: null }
 } satisfies Record<WeeklyDropCurrent["state"], { accent: number; status: string | null }>;
 const SPOTLIGHT_NOTE = "Featured participants, not giveaway winners. No ranking.";
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -22,6 +22,7 @@ const time = (iso: string, style: "f" | "F" | "R") => `<t:${Math.floor(Date.pars
 export function isWeeklyDropBoardHeading(value: unknown): boolean {
   // Accept existing boards as well as the exact state headers used on new edits.
   return value === WEEKLY_DROP_BOARD_HEADING || value === `${WEEKLY_DROP_BOARD_HEADING} · 🟢 LIVE` ||
+    value === `${WEEKLY_DROP_BOARD_HEADING} · ⚪ INACTIVE` ||
     Object.values(STATE_DISPLAY).some(({ status }) => status && value === `${WEEKLY_DROP_BOARD_HEADING} · ${status}`);
 }
 

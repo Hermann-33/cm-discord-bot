@@ -3,7 +3,7 @@ import test from "node:test";
 import { ButtonStyle, ComponentType, MessageFlags, SeparatorSpacingSize } from "discord.js";
 import { loadWeeklyDropConfig, WEEKLY_DROP_STAGING_ORIGIN } from "../../src/config/weeklyDrop";
 import { weeklyDropCurrentResponse, weeklyDropResultsResponse } from "../../src/api/weeklyDrop";
-import { buildWeeklyDropBoard, readWeeklyDropTimestamp, WEEKLY_DROP_BOARD_HEADING } from "../../src/weeklyDrop/format";
+import { buildWeeklyDropBoard, isWeeklyDropBoardHeading, readWeeklyDropTimestamp, WEEKLY_DROP_BOARD_HEADING } from "../../src/weeklyDrop/format";
 import { InternalApiClient } from "../../src/api/client";
 
 const websiteUrl = "https://cheaters.market/weekly-drop";
@@ -28,7 +28,7 @@ test("renders one state-colored container and external footer without a live ind
     ["open", 0x2ecc71, null, /Entries close/],
     ["upcoming", 0x5865f2, "🔵 UPCOMING", /Opens <t:/],
     ["paused", 0xf0b232, "🟡 PAUSED", /Entries and draw processing are suspended/],
-    ["inactive", 0x80848e, "⚪ INACTIVE", /No giveaway is currently scheduled/]
+    ["inactive", 0x80848e, null, /No giveaway is currently scheduled/]
   ] as const) {
     const payload = buildWeeklyDropBoard(current(state), empty, undefined, reviewDate);
     const [board, footer] = payload.components.map(component => component.toJSON());
@@ -171,4 +171,29 @@ test("staging header and origin are scoped to Weekly Drop requests", async () =>
   }
   assert.ok(calls[2].url.startsWith("https://cheaters.market"));
   assert.equal(new Headers(calls[2].init?.headers).get("x-vercel-protection-bypass"), null);
+});
+
+test("inactive board removes only the badge and preserves legacy board markers", () => {
+  const payload = buildWeeklyDropBoard(current("inactive"), empty, 1_800_000_000, reviewDate);
+  const board = payload.components[0].toJSON();
+  const text = JSON.stringify(board);
+  assert.doesNotMatch(text, /⚪|INACTIVE/);
+  assert.match(text, /No giveaway is currently scheduled/);
+  assert.match(text, /No results have been published yet/);
+  const links = board.components.filter(item => item.type === ComponentType.ActionRow);
+  assert.equal(links.length, 2);
+  for (const [row, label, url] of [
+    [links[0], "View My Entries", websiteUrl],
+    [links[1], "View All Results", websiteUrl + "#results"]
+  ] as const) {
+    const button = row?.components[0];
+    assert.ok(button?.type === ComponentType.Button && button.style === ButtonStyle.Link);
+    assert.equal(button.label, label);
+    assert.equal(button.url, url);
+  }
+  assert.equal(payload.components[1].toJSON().content, "-# Updated <t:1800000000:R> · Refreshes every 5 minutes");
+  for (const suffix of ["", " · ⚪ INACTIVE", " · 🟢 LIVE", " · 🔵 UPCOMING", " · 🟡 PAUSED"]) {
+    assert.equal(isWeeklyDropBoardHeading(WEEKLY_DROP_BOARD_HEADING + suffix), true);
+  }
+  assert.equal(isWeeklyDropBoardHeading(WEEKLY_DROP_BOARD_HEADING + " · unrelated"), false);
 });
