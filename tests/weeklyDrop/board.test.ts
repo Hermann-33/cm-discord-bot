@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ButtonStyle, ComponentType, MessageFlags, SeparatorSpacingSize } from "discord.js";
 import { loadWeeklyDropConfig, WEEKLY_DROP_STAGING_ORIGIN } from "../../src/config/weeklyDrop";
 import { weeklyDropCurrentResponse, weeklyDropResultsResponse } from "../../src/api/weeklyDrop";
-import { buildWeeklyDropBoard } from "../../src/weeklyDrop/format";
+import { buildWeeklyDropBoard, readWeeklyDropTimestamp, WEEKLY_DROP_BOARD_HEADING } from "../../src/weeklyDrop/format";
 import { InternalApiClient } from "../../src/api/client";
 
 const websiteUrl = "https://cheaters.market/weekly-drop";
@@ -18,31 +19,124 @@ const current = (state: "open" | "upcoming" | "inactive" | "paused") => weeklyDr
 const results = (status: "complete" | "reconciling" | "draw_pending" | "awarding", awards: unknown[] = []) =>
   weeklyDropResultsResponse.parse({ result: { weekStart: "2026-12-07", status, awards }, websiteUrl: websiteUrl + "#results" });
 const empty = weeklyDropResultsResponse.parse({ result: null, websiteUrl: websiteUrl + "#results" });
-const render = (c: Parameters<typeof buildWeeklyDropBoard>[0], r: Parameters<typeof buildWeeklyDropBoard>[1]) =>
-  JSON.stringify(buildWeeklyDropBoard(c, r).components.map(x => x.toJSON()));
-test("renders all states and configurable terms, no paused entry prompt", () => {
-  const open = render(current("open"), empty);
-  assert.match(open, /\$70/); assert.match(open, /\$2/); assert.match(open, /25 tickets/);
-  assert.match(open, /nightrelay/); assert.match(open, /No results/);
-  assert.match(render(current("upcoming"), empty), /Upcoming giveaway/);
-  assert.match(render(current("inactive"), empty), /No giveaway/);
-  const paused = render(current("paused"), empty);
-  assert.match(paused, /temporarily paused/); assert.doesNotMatch(paused, /View my entries|Entries close|nightrelay/);
+const reviewDate = new Date("2026-12-14T00:00:00Z");
+const render = (c: Parameters<typeof buildWeeklyDropBoard>[0], r: Parameters<typeof buildWeeklyDropBoard>[1], now = reviewDate) =>
+  JSON.stringify(buildWeeklyDropBoard(c, r, undefined, now).components.map(x => x.toJSON()));
+
+test("renders one state-colored container and external footer without a live indicator", () => {
+  for (const [state, color, status, detail] of [
+    ["open", 0x2ecc71, null, /Entries close/],
+    ["upcoming", 0x5865f2, "🔵 UPCOMING", /Opens <t:/],
+    ["paused", 0xf0b232, "🟡 PAUSED", /Entries and draw processing are suspended/],
+    ["inactive", 0x80848e, "⚪ INACTIVE", /No giveaway is currently scheduled/]
+  ] as const) {
+    const payload = buildWeeklyDropBoard(current(state), empty, undefined, reviewDate);
+    const [board, footer] = payload.components.map(component => component.toJSON());
+    assert.deepEqual(payload.components.map(component => component.toJSON().type), [ComponentType.Container, ComponentType.TextDisplay]);
+    assert.ok(board.type === ComponentType.Container && footer.type === ComponentType.TextDisplay);
+    assert.equal(board.accent_color, color);
+    assert.deepEqual(board.components[0], { type: ComponentType.TextDisplay,
+      content: status ? `${WEEKLY_DROP_BOARD_HEADING} · ${status}` : WEEKLY_DROP_BOARD_HEADING });
+    const text = JSON.stringify(board);
+    assert.match(text, detail);
+    assert.doesNotMatch(text, /\bLIVE\b|Refreshes every 5 minutes/);
+    assert.equal(footer.content, "-# Update time unavailable · Refreshes every 5 minutes");
+    if (state !== "open") assert.doesNotMatch(text, /Entries close|Community Spotlight/);
+    if (state === "paused") assert.doesNotMatch(text, /View My Entries|PRIZE POOL/);
+  }
+});
+
+test("keeps prize hierarchy and API-derived entry terms above Spotlight and results", () => {
+  const open = current("open");
+  assert.ok(open.rules);
+  const active = buildWeeklyDropBoard({ ...open, rules: { ...open.rules, centsPerTicket: 375, ticketCap: 17 } },
+    empty, 1_800_000_000, reviewDate);
+  const board = active.components[0].toJSON();
+  assert.equal(active.flags, MessageFlags.IsComponentsV2);
+  const text = board.components.filter(item => item.type === ComponentType.TextDisplay).map(item => item.content).join("\n");
+  assert.match(text, /^# \$70\.00 PRIZE POOL\nPrizes in CM store credit\.$/m);
+  assert.match(text, /# 🥇 \$40\.00\n-# FIRST DRAW\n## 🥈 \$20\.00\n-# SECOND DRAW\n## 🥉 \$10\.00\n-# THIRD DRAW/);
+  const close = Date.parse(period.endsAt) / 1000;
+  const draw = Date.parse(period.drawAfter) / 1000;
+  assert.match(text, new RegExp("Entries close <t:" + close + ":R>"));
+  assert.match(text, new RegExp("Closes: <t:" + close + ":f>"));
+  assert.match(text, new RegExp("Earliest draw: <t:" + draw + ":f>"));
+  assert.match(text, /\*\*🎟️ How to enter\*\*\n## \$3\.75 eligible spend = 1 ticket\nTickets earned automatically\.\n-# Any eligible spend earns at least 1 ticket\.\n-# Maximum 17 tickets per person\./);
+  assert.match(text, /PRIZE POOL[\s\S]*Community Spotlight[\s\S]*Weekly Drop Results/);
+  for (const heading of ["Entries close", "How to enter", "Community Spotlight", "Weekly Drop Results"]) {
+    const index = board.components.findIndex(item => item.type === ComponentType.TextDisplay && item.content.includes(heading));
+    const separator = board.components[index - 1];
+    assert.ok(separator?.type === ComponentType.Separator);
+    assert.equal(separator.spacing, SeparatorSpacingSize.Large);
+    assert.equal(separator.divider, true);
+  }
+  const [entryRow, resultsRow] = board.components.filter(item => item.type === ComponentType.ActionRow);
+  for (const [button, label, url] of [
+    [entryRow?.components[0], "View My Entries", websiteUrl],
+    [resultsRow?.components[0], "View All Results", websiteUrl + "#results"]
+  ] as const) {
+    assert.ok(button?.type === ComponentType.Button && button.style === ButtonStyle.Link);
+    assert.equal(button.label, label);
+    assert.equal(button.url, url);
+    assert.notEqual(button.disabled, true);
+  }
+  assert.equal(board.components.at(-1)?.type, ComponentType.ActionRow);
+  const footer = active.components[1].toJSON();
+  assert.deepEqual(footer, { type: ComponentType.TextDisplay, content: "-# Updated <t:1800000000:R> · Refreshes every 5 minutes" });
+  assert.equal(readWeeklyDropTimestamp(footer), 1_800_000_000);
+  assert.equal(readWeeklyDropTimestamp({ ...board, components: [{ type: ComponentType.TextDisplay,
+    content: "-# 🔄 Last updated: <t:1800000000:R>\n-# Automatically refreshes every 5 minutes." }] }), 1_800_000_000);
+  assert.equal(readWeeklyDropTimestamp({ type: ComponentType.TextDisplay, content: "-# Last updated <t:1800000000:R>" }), 1_800_000_000);
+  assert.doesNotMatch(render({ ...open, rules: null }, empty), /How to enter|Any eligible spend earns at least 1 ticket|Maximum .* tickets/);
+});
+
+test("Spotlight displays only permitted username strings and never infers a mention", () => {
+  const usernames = ["sample.fox", "123456789012345678", "fictional"];
+  const open = current("open");
+  for (const spotlight of [["<@123456789012345678>"], [{ username: "sample.fox", discordUserId: "123456789012345678" }]]) {
+    assert.equal(weeklyDropCurrentResponse.safeParse({ ...open, spotlight }).success, false);
+  }
+  const [board] = buildWeeklyDropBoard(weeklyDropCurrentResponse.parse({ ...open, spotlight: usernames }), empty).components;
+  const spotlight = board.toJSON().components.find(item => item.type === ComponentType.TextDisplay && item.content.includes("Community Spotlight"));
+  assert.ok(spotlight?.type === ComponentType.TextDisplay);
+  assert.ok(spotlight.content.includes("sample\\.fox · 123456789012345678 · fictional"));
+  assert.match(spotlight.content, /-# Featured participants, not giveaway winners\. No ranking\./);
+  assert.doesNotMatch(spotlight.content, /<@|tickets|statistics/);
+  assert.doesNotMatch(render({ ...current("open"), spotlight: [] }, empty), /Community Spotlight/);
 });
 test("results respect independent consent, partial and zero awards, and processing states", () => {
   const complete = render(current("open"), results("complete", [
     { drawPosition: 2, prizeCents: 1500, winnerName: null, winnerTickets: 37 },
     { drawPosition: 3, prizeCents: 1000, winnerName: "mintsignal", winnerTickets: null }
   ]));
-  assert.match(complete, /Anonymous.*37 tickets/); assert.match(complete, /mintsignal/);
-  assert.doesNotMatch(complete, /mintsignal[^"]*tickets/);
-  assert.match(complete, /1 unawarded/); assert.match(complete, /Dec 7, 2026/);
-  assert.match(render(current("inactive"), results("complete")), /No prizes were awarded/);
-  for (const status of ["reconciling", "draw_pending", "awarding"] as const) {
-    assert.doesNotMatch(render(current("open"), results(status)), /Latest winners/);
+  assert.match(complete, /\*\*🥈 \$15\.00 — Anonymous\*\*\\n-# 37 tickets/);
+  assert.match(complete, /\*\*🥉 \$10\.00 — mintsignal\*\*\\n-# 1 unawarded/);
+  assert.match(complete, /Dec 7.*13, 2026 \(UTC\)/);
+  assert.doesNotMatch(complete, /Draw complete/);
+  assert.match(complete, /\*\*\$25\.00\*\* total CM store credit awarded/);
+  assert.match(render(current("inactive"), results("complete")), /Draw complete.*\*\*\$0\.00\*\* total CM store credit awarded.*No prizes were awarded/);
+  for (const [status, copy] of [
+    ["reconciling", /Eligibility reconciliation underway/],
+    ["draw_pending", /Draw awaiting processing/],
+    ["awarding", /Awards are being processed/]
+  ] as const) {
+    const pending = render(current("open"), results(status));
+    assert.match(pending, copy);
+    assert.match(pending, /Last Week's Results/);
+    assert.doesNotMatch(pending, /Last Week's Winners|total CM store credit awarded|unawarded/);
   }
   assert.doesNotMatch(render(null, null), /nightrelay|mintsignal|No giveaway/);
   assert.match(render(null, null), /temporarily unavailable/);
+});
+
+test("only labels the actual previous UTC week as last week's winners", () => {
+  const completed = results("complete");
+  assert.match(render(null, completed), /Last Week's Winners/);
+  for (const date of ["2026-12-13T23:59:59Z", "2026-12-21T00:00:00Z"]) {
+    const text = render(null, completed, new Date(date));
+    assert.match(text, /Weekly Drop Results.*Dec 7.*13, 2026/);
+    assert.doesNotMatch(text, /Last Week's Winners/);
+  }
 });
 test("strict contract rejects unsafe links, invalid weeks and pending awards", () => {
   assert.equal(weeklyDropCurrentResponse.safeParse({ ...current("open"), websiteUrl: "https://evil.invalid" }).success, false);
