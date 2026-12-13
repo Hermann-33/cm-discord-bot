@@ -44,6 +44,10 @@ Customer message command. Keeps configured-guild/blocked-channel guards, bot-aut
 
 Operational guild slash command. Keeps exact configured guild + configured command channel + `ManageGuild|Administrator`. It is independent from `/cm` authorization.
 
+## `/weekly-drop-refresh`
+
+Operational guild slash command: exact configured guild, any channel, ManageGuild or Administrator. Ephemeral result; refreshes only the configured existing board through the shared scheduler guard. Never bootstraps or creates a message. No change to the five-minute cadence.
+
 ## `/cm` authorization
 
 Before sensitive backend access, every slash/button/modal interaction requires:
@@ -176,6 +180,7 @@ Customer AI cannot invoke either refund path.
 | AI support (ADR-0015 test) | customer | exact configured guild + channel `1542084649017286727` only | surface allowlist | **none** |
 | AI shadow | evaluation only | same eligibility, post-cohort-cutoff | surface allowlist | **none; no reply** |
 | `/refresh-leaderboard` | staff/admin | configured guild + command channel | permission gate | no |
+| `/weekly-drop-refresh` | staff/admin | configured guild, any channel | permission gate | no website mutation |
 | `/cm user ...` | admin | configured guild | **mandatory user allowlist** | interactive admin paths |
 | `/cm order ...` | admin | configured guild | **mandatory user allowlist** | pending lookup/manual payment approval; canonical navigation/refund buttons |
 | `/cm aura ...` | admin | configured guild | **mandatory user allowlist** | direct Aura adjustment |
@@ -207,4 +212,4 @@ users.wallet.adjust
 
 Website per-client `allowedOperations` is an independent runtime authorization boundary. Manual pending-purchase approval requires `purchase-intents.process` in the dedicated bot client's allowlist. Customer AI may use only the separately approved read subset through the deterministic lookup adapter; it never gets refund/Aura/wallet/purchase-processing mutation authority.
 
-Top-level slash commands remain `/refresh-leaderboard` + `/cm`. `/cm` contains `user`, `order`, `aura`, `balance`, `refund`, and `ticket-allow`. ADR-0018 adds only component/modal controls, so it does not change guild command JSON. It does require the website bot credential to add exactly `purchase-intents.process`.
+Top-level slash commands are `/refresh-leaderboard`, `/weekly-drop-refresh` and `/cm`. `/cm` contains `user`, `order`, `aura`, `balance`, `refund`, and `ticket-allow`. ADR-0018 adds only component/modal controls, so it does not change guild command JSON. It does require the website bot credential to add exactly `purchase-intents.process`.

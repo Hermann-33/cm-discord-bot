@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { buildWeeklyDropRefreshCommand } from "../../src/commands/weeklyDropRefresh";
+import { PermissionFlagsBits } from "discord.js";
 import { buildCmCommand } from "../../src/commands/cm";
 import { buildRefreshLeaderboardCommand } from "../../src/commands/refreshLeaderboard";
 
@@ -46,4 +48,13 @@ test("CM admin command registers direct mutation and existing admin surfaces", (
     ["reason", false, 3]
   ]);
   assert.deepEqual(ticketAllow.options, []);
+});
+
+test("Weekly Drop refresh registration is staff-only and parameterless", () => {
+  const command = buildWeeklyDropRefreshCommand();
+  assert.equal(command.name, "weekly-drop-refresh");
+  assert.equal(command.default_member_permissions, PermissionFlagsBits.ManageGuild.toString());
+  assert.deepEqual(command.options ?? [], []);
+  const registration = readFileSync(join(process.cwd(), "src/discord/registerCommands.ts"), "utf8");
+  assert.match(registration, /\[buildRefreshLeaderboardCommand\(\), buildCmCommand\(\), buildWeeklyDropRefreshCommand\(\)\]/);
 });

@@ -104,3 +104,7 @@ The proposed 200-turn / 14-day shadow target remains a governance recommendation
 - restricted bypass/evasion/injection/kernel/driver/spoofing/detection-avoidance content remains non-autonomous;
 - existing narrow Rust NFA resource-lowering exception remains unchanged;
 - kill switch remains `AI_SUPPORT_ENABLED=false`.
+
+## Weekly Drop feature branch — 2026-12-10
+
+Separate task/weekly-drop-discord-board implements a default-off permanent read-only information board candidate. Website remains authoritative. No production activation. See ADR-0020 and WEEKLY_DROP_HANDOFF.md for branch-specific setup and outstanding validation.

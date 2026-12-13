@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { REST, Routes } from "discord.js";
+import { buildWeeklyDropRefreshCommand } from "../commands/weeklyDropRefresh";
 import { buildCmCommand } from "../commands/cm";
 import { buildRefreshLeaderboardCommand } from "../commands/refreshLeaderboard";
 import { loadConfig } from "../config/env";
@@ -8,7 +9,7 @@ import { logger, sanitizeError } from "../logger";
 async function registerCommands(): Promise<void> {
   const config = loadConfig();
   const discordRest = new REST({ version: "10" }).setToken(config.discordBotToken);
-  const commands = [buildRefreshLeaderboardCommand(), buildCmCommand()];
+  const commands = [buildRefreshLeaderboardCommand(), buildCmCommand(), buildWeeklyDropRefreshCommand()];
 
   await discordRest.put(
     Routes.applicationGuildCommands(config.discordClientId, config.discordGuildId),

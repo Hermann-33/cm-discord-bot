@@ -38,6 +38,8 @@ test("root production code never imports or executes the legacy archive", () => 
 
 test("API client exposes only explicitly approved bot operations", () => {
   for (const path of [
+    "/api/internal/integrations/v1/weekly-drop/current",
+    "/api/internal/integrations/v1/weekly-drop/results",
     "/api/internal/integrations/v1/aura/leaderboards",
     "/api/internal/integrations/v1/aura/lookup",
     "/api/internal/integrations/v1/users/overview",
@@ -163,6 +165,12 @@ test("environment example contains only the approved root variable surface", () 
     "GROQ_REASONING_EFFORT",
     "OPENROUTER_API_KEY",
     "OPENROUTER_MODEL",
-    "OPENROUTER_DATA_COLLECTION"
+    "OPENROUTER_DATA_COLLECTION",
+    "DISCORD_WEEKLY_DROP_ENABLED",
+    "DISCORD_WEEKLY_DROP_CHANNEL_ID",
+    "DISCORD_WEEKLY_DROP_MESSAGE_ID",
+    "DISCORD_WEEKLY_DROP_BOOTSTRAP",
+    "CM_WEEKLY_DROP_API_ORIGIN",
+    "CM_WEEKLY_DROP_VERCEL_BYPASS_SECRET"
   ]);
 });
